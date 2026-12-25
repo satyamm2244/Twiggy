@@ -1,270 +1,355 @@
 # Twiggy Genie
 
-Safety-first AI-powered food ordering ecosystem for **India AI Open Round 2**.
+**Safety-first AI-powered food ordering ecosystem** built for **India AI Open Round 2**.
 
-Twiggy Genie is a strict TypeScript monorepo using **pnpm workspaces** combining three cleanly separated components:
+Repository: [github.com/satyamm2244/Twiggy](https://github.com/satyamm2244/Twiggy)
 
-1. **Twiggy Commerce API** (`apps/server`, `/api/*`) — PostgreSQL + Prisma + Express backend enforcing authentication, dietary/allergen guardrails, server-side pricing, single-use order confirmations, high-value order approval (`> ₹2,000`), and a backend-owned order-lifecycle simulator.
-2. **Twiggy MCP Server** (`apps/server`, `POST /mcp`) — Authenticated stateless **Streamable HTTP** Model Context Protocol server (`@modelcontextprotocol/sdk@1.32.3`) exposing **exactly 8 strict-schema tools** backed by the same commerce services.
-3. **Genie AI Agent & Web App** (`apps/server/src/agent/*` + `apps/web`) — Multi-turn SSE-streaming assistant using the Vercel AI SDK (`ai`) connected to `/mcp` (plus separately labelled REST cart-edit actions) with a responsive Next.js 15 App Router workspace.
+---
 
-## Workspace Layout
+## 1. Project Overview
 
-```text
-twiggy-genie/
-  apps/
-    server/          # Express + TypeScript backend (Commerce API, /mcp, Genie Agent, Simulator)
-      prisma/        # PostgreSQL Prisma schema & 4 applied migrations
-      src/
-        agent/       # LLM provider config, budget parser, rate limiter, system prompt, MCP bridge
-        config/      # Zod environment validation and Prisma client
-        controllers/ # HTTP & SSE request/response handlers
-        mcp/         # Remote Streamable HTTP MCP server (8 tools)
-        middleware/  # Auth (JWT), logging, 404, global error handling
-        repositories/# Prisma data access layer
-        routes/      # Express route definitions
-        scripts/     # Idempotent dataset importer & dotenv Prisma wrapper
-        services/    # Commerce, dietary/allergen, ETA, pricing, lifecycle & conversation logic
-        simulator/   # Backend-owned order status progression worker
-        tests/       # 13 Vitest unit & integration test suites
-        utils/       # Logger, JWT, bcrypt, SHA-256 token hashing
-    web/             # Next.js 15 App Router frontend (Genie AI workspace)
-      app/           # Root layout, styles, error boundary, page bootstrap
-      components/
-        auth/        # Demo Profile launcher, Sign In, Sign Up
-        chat/        # ToolTraceCard (MCP vs REST Cart) & OrderPreviewCard (confirm + >₹2,000)
-        sidebar/     # CartPanel, OrdersPanel (stepper/history/cancel), AddressesPanel
-        ui/          # Tailwind + shadcn-style primitives (Button, Input, Card, Badge)
-      lib/           # Typed REST & SSE API client, sessionStorage helpers, web env validation
-  packages/
-    shared/          # Single source of truth: Zod schemas, types, constants, error codes
-  data/
-    raw/             # Original dataset files (120 restaurants, 3,000 dishes, 40 intents)
-  docs/              # Architecture documentation
-```
+**Twiggy Genie** combines a transactional food-ordering commerce backend, an authenticated stateless **Model Context Protocol (MCP)** server exposing **strictly 8 tools**, and a streaming conversational AI web app powered by **Google Gemini** (via Vercel AI SDK v5 with multi-provider adapter support).
 
-## Prerequisites
+- **Problem it solves:** Naive LLM ordering agents can ignore allergies or dietary rules, hallucinate dishes or prices, place unconfirmed orders, obey prompt injections hidden in restaurant text, or spend beyond a user's budget.
+- **Target users:** Diners in India with dietary or allergen constraints (`veg`, `jain`, `eggetarian`, `nonveg`), budget-conscious users who want transparent pricing and honest ETAs, and developers/evaluators inspecting MCP-based agentic commerce safety.
+- **Key differentiators:**
+  - **Deterministic backend enforcement:** Dietary/allergen checks, open-restaurant enforcement, single-restaurant carts, server-side pricing, explicit budget caps, single-use confirmation tokens, and high-value approval (`> ₹2,000`) are enforced in backend transactions—not merely prompted.
+  - **Strict MCP boundary:** All 8 MCP tools use `.strict()` Zod schemas and closure-bound user identity derived from verified JWTs; no tool accepts `userId`, `price`, `totalInr`, or `role`.
+  - **Transparent tool execution:** Streaming chat surfaces collapsible tool-trace cards clearly distinguishing **`MCP`** calls (`blueStrong` badge) from separate loopback **`REST Cart`** edit actions (`peach` badge).
+  - **Honest ETAs & allergen status:** Missing delivery coordinates return `status: "unavailable"` instead of fabricated ETAs, and missing/non-array allergen data is blocked with `unknown_allergen_data`.
+
+---
+
+## 2. Live Demo
+
+| Component | Deployed URL | Notes |
+| :--- | :--- | :--- |
+| **Frontend Web App (Vercel)** | https://twiggy-genie-pt6tsklt2-300slays.vercel.app | Next.js 15 App Router workspace (Demo Profile, Sign In, Sign Up, Genie Chat, Explore Menus, Basket/Orders/Addresses) |
+| **Backend Health Endpoint (Render)** | https://twiggy-genie-api-xem2.onrender.com/api/health | Returns `{ status, service, environment, version, timestamp, uptimeSeconds }` |
+| **Backend API Base** | `https://twiggy-genie-api-xem2.onrender.com` | REST routes under `/api/*` and stateless Streamable HTTP MCP server at `POST /mcp` |
+| **GitHub Repository** | https://github.com/satyamm2244/Twiggy | Monorepo (`@twiggy-genie/shared`, `@twiggy-genie/server`, `@twiggy-genie/web`) |
+
+> **Note:** On free-tier Render hosting, the first request after inactivity may experience cold-start latency. External live URLs were not probed over the network during this documentation-only update.
+
+---
+
+## 3. Features and Implementation Status
+
+Status reflects direct inspection of the current source code:
+
+| Feature | Status | Details |
+| :--- | :--- | :--- |
+| **Restaurant discovery & menus** | Implemented | Filter by `city`, `cuisine`, `veg`, `minRating`, `maxPriceBand`, `maxDeliveryMinutes`, `search`, pagination; menu filters for `vegType`, `jainFriendly`, `maxPrice`, `maxSpiceLevel`, `search`. Closed restaurants show `isOpen: false`, `canOrder: false`. Available in API, MCP, and **Explore Menus** UI. |
+| **Authentication & user profiles** | Implemented | `signup`, `login`, `me` (`bcrypt` + `HS256` JWT), plus `POST /api/eval/token` for isolated Demo Profile/eval accounts. Browser stores JWT in `sessionStorage`. |
+| **Gemini chat & SSE streaming** | Implemented | Multi-conversation persisted chat using AI SDK v5 `streamText()` over `POST` SSE (`message_start`, `text_delta`, `tool_call_start`, `tool_call_result`, `order_preview`, `budget_warning`, `error`, `done`). Live eval verified on `google` / `gemini-3.5-flash-lite`; adapter also supports `openai`, `anthropic`, and `custom`. |
+| **8 MCP tools (`POST /mcp`)** | Implemented | Stateless Streamable HTTP MCP server exposing strictly `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`. |
+| **Cart management** | Implemented | Transactional PostgreSQL `FOR UPDATE` locks, single-restaurant enforcement, max quantity `50`, version bumps, pending-confirmation invalidation, plus 3 distinctly tagged loopback `rest_cart` agent actions (`rest_update_cart_item`, `rest_remove_cart_item`, `rest_clear_cart`). |
+| **Order preview & confirmation** | Implemented | Server-calculated subtotal, GST (`ORDER_TAX_RATE`, default `0.05`), flat delivery fee (`ORDER_DELIVERY_FEE_INR`, default `40`), Haversine ETA (or `unavailable`), SHA-256 hashed single-use 5-minute `confirmationId`, same-turn `place_order` block in `mcp-bridge.ts`. |
+| **High-value order approval (`> ₹2,000`)** | Implemented | Separate human-triggered `POST /api/orders/high-value-approval` producing a second SHA-256 hashed token verified with `crypto.timingSafeEqual`. No MCP self-approval tool exists. Two-step UI flow in `OrderPreviewCard`. |
+| **Dietary & allergen protection** | Implemented | Enforces `veg`, `jain` (`jainFriendly && veg`), `eggetarian`, `nonveg` and case/whitespace/plural-normalized allergen blocking on add, quantity increase, preview, and placement. Rejects missing/non-array allergen payloads. |
+| **Budget handling** | Implemented | Deterministic regex extraction persists explicit hard caps (`explicitBudgetInr`) across turns (with clear phrases) and blocks placement above the cap. Profile `defaultBudgetInr` triggers non-blocking warnings separately. |
+| **Order tracking & cancellation** | Implemented | User-isolated order list/detail with timestamped `statusHistory`; user cancellation allowed only in `placed` or `accepted` (`409` once `preparing` or later). Frontend polls active orders every `4,000` ms. |
+| **Order simulator** | Implemented | In-process `setInterval` worker (`placed` → `accepted` → `preparing` → `out_for_delivery` → `delivered`) using `FOR UPDATE` row locks; disabled automatically when `NODE_ENV=test`. |
+| **Rate limiting** | Partially implemented | Per-user sliding-window limiter (`AGENT_RATE_LIMIT_MAX_REQUESTS` / `AGENT_RATE_LIMIT_WINDOW_MS`) works, but is stored in an in-process `Map` (resets on restart; not shared across replicas). `POST /api/eval/token` has no rate limit or auth gate. |
+| **Exact LLM token/cost telemetry** | Partially implemented | Exact provider token counts are not extracted from SSE (`unavailable_from_sse`). Local eval reports provide `chars/4` heuristic estimates only. |
+| **Deployment IaC files** | Not implemented | No `vercel.json`, `render.yaml`, or `Dockerfile` are checked into this repo; hosting settings live in Vercel/Render/Supabase dashboards. |
+| **Redis / distributed cache** | Not implemented | No Redis or external rate-limit/cache service is used anywhere in the codebase. |
+| **Real payment gateway** | Not implemented | Orders are simulated after server-side pricing and human confirmation. |
+| **Auth extras & admin portal** | Not implemented | No password reset, email verification, refresh-token rotation, RBAC, or restaurant-side acceptance UI. |
+| **WebSockets / push notifications** | Not implemented | Order status updates use 4-second client polling instead of WebSockets or push streams. |
+
+---
+
+## 4. Technology Stack
+
+Verified from `package.json` manifests and `pnpm-lock.yaml`:
+
+| Layer | Technologies & Versions |
+| :--- | :--- |
+| **Runtime & Workspace** | Node.js `>= 22.0.0`, pnpm `10.10.0` (workspaces), TypeScript `^5.8.3` (locked `5.9.3`), native ESM (`"type": "module"`) |
+| **Frontend (`apps/web`)** | Next.js `^15.3.2` (locked `15.5.31`), React `^19.1.0` (locked `19.3.1`), Tailwind CSS `^4.1.6` (locked `4.3.5`), `lucide-react`, `class-variance-authority`, `clsx`, `tailwind-merge` |
+| **Backend (`apps/server`)** | Express `^5.1.0` (locked `5.3.0`), Helmet `^8.1.0` (locked `8.3.1`), `cors`, `bcrypt` `^6.0.0` (locked `6.0.0`), `jsonwebtoken`, `dotenv` |
+| **AI & MCP** | Vercel AI SDK `ai` `5.0.303`, `@ai-sdk/google` `2.0.116`, `@ai-sdk/openai` `2.0.146`, `@ai-sdk/anthropic` `2.0.118`, `@modelcontextprotocol/sdk` `^1.12.0` (locked `1.32.3`) |
+| **Database & ORM** | PostgreSQL (Supabase in deployment), Prisma / `@prisma/client` `^6.6.0` (locked `6.19.3`) — 13 models, 6 enums, 4 migrations |
+| **Contracts & Validation** | `@twiggy-genie/shared` workspace package, Zod `^3.24.4` (locked `3.25.76`) |
+| **Testing & Quality** | Vitest `^3.1.3` (locked `3.2.7`), Supertest `^7.1.0`, ESLint `^9.26.0` (locked `9.39.5`), Prettier `^3.5.3` (locked `3.10.3`) |
+
+---
+
+## 5. Architecture Overview
+
+Twiggy Genie separates frontend presentation, backend API/agent orchestration, MCP tool execution, and shared contracts:
+
+- **`apps/web`** communicates with the backend directly over HTTPS (`Authorization: Bearer <JWT>`) using REST calls and `POST` SSE streaming (`fetch` + `ReadableStream`), with no Next.js rewrites or proxies.
+- **`apps/server`** shares one set of domain services and `requireAuth` middleware between `/api/*` and `POST /mcp`. On each chat turn, the Genie AI agent opens a loopback Streamable HTTP MCP connection to `/mcp` for the 8 commerce tools, calls authenticated loopback REST endpoints for the 3 `rest_cart` edit actions, persists conversation history and redacted tool traces in PostgreSQL, and streams structured SSE events back to the browser.
+- **`packages/shared`** defines the Zod schemas, inferred types, route constants, `MCP_TOOL_NAMES`, thresholds, and `AppError` classes consumed by both server and web.
+
+For the full Mermaid system diagram, Prisma ER diagram, request lifecycle sequence diagram, security matrix, and trade-offs, see [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md).
+
+---
+
+## 6. Local Setup
+
+### Prerequisites
 
 - **Node.js** `>= 22.0.0`
-- **pnpm** `>= 10.0.0` (enable via `corepack enable`, or invoke with `corepack pnpm ...` on Windows)
-- **PostgreSQL** (local or Supabase pooler connection string)
-- **Optional LLM credentials** (server-only) for live Genie AI responses (`openai`, `anthropic`, `google`, or `custom` OpenAI-compatible base URL). When unset, commerce, `/mcp`, cart, orders, tracking, addresses, and conversation storage still work and chat returns a safe `LLM_NOT_CONFIGURED` error without fabricating responses.
+- **pnpm** `>= 10.0.0` (repo pins `pnpm@10.10.0`; use `corepack enable` or prefix commands with `corepack pnpm`)
+- **PostgreSQL** database (local instance or Supabase)
+- **Optional LLM credentials** (server-only) for live chat (`LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_KEY`). Without them, REST commerce, `/mcp`, cart, orders, addresses, and conversation CRUD still work, and chat returns `LLM_NOT_CONFIGURED` safely.
 
-## Setup
+### Step-by-Step Setup
 
-1. Install dependencies:
+1. **Clone and enter the repository:**
 
    ```bash
-   corepack pnpm install
+   git clone https://github.com/satyamm2244/Twiggy.git
+   cd Twiggy
    ```
 
-2. Create a local `.env` from `.env.example` (never commit `.env` or real secrets):
+2. **Install pnpm (if needed) and dependencies:**
+
+   ```bash
+   corepack enable
+   pnpm install --frozen-lockfile
+   ```
+
+3. **Create a local `.env` from `.env.example`** (never commit `.env` or real secrets):
 
    ```bash
    cp .env.example .env
    ```
 
-3. Generate a JWT secret (minimum 32 characters):
+   Generate a random JWT secret (minimum 32 characters):
 
    ```bash
    node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
    ```
 
-4. Apply migrations and import the dataset (idempotent):
+   Fill in `DATABASE_URL`, `JWT_SECRET`, and (for live Genie chat) `LLM_PROVIDER`, `LLM_MODEL`, and `LLM_API_KEY` in your local `.env`.
+
+4. **Generate Prisma client, apply migrations, and import the seed dataset:**
 
    ```bash
-   corepack pnpm --filter @twiggy-genie/server prisma:generate
-   corepack pnpm --filter @twiggy-genie/server prisma:migrate
-   corepack pnpm --filter @twiggy-genie/server db:import
+   pnpm --filter @twiggy-genie/server prisma:generate
+   pnpm --filter @twiggy-genie/server prisma:migrate
+   pnpm --filter @twiggy-genie/server db:import
    ```
 
-   Prisma scripts automatically load root `.env` via `apps/server/src/scripts/prisma-with-env.ts`.
+   > **Production database warning:** Do **not** run `prisma:migrate` (`prisma migrate dev`) casually against a production database—it is strictly for local development and can reset or prompt destructive changes. For production deployments, only apply reviewed migrations explicitly using `pnpm --filter @twiggy-genie/server exec prisma migrate deploy`.
 
-5. Start development servers:
+   Prisma scripts automatically load `.env` via [prisma-with-env.ts](./apps/server/src/scripts/prisma-with-env.ts). The dataset importer (`db:import`) is idempotent and validates/loads **120 restaurants** and **3,000 dishes** from `data/raw/`.
+
+5. **Run development servers:**
 
    ```bash
-   corepack pnpm dev:server   # Backend API + /mcp on http://localhost:4000
-   corepack pnpm dev:web      # Next.js frontend on http://localhost:3000
+   # Both shared watch, server (:4000), and web (:3000)
+   pnpm dev
+
+   # Or individually in separate terminals
+   pnpm dev:server   # Backend API + POST /mcp on http://localhost:4000
+   pnpm dev:web      # Next.js frontend on http://localhost:3000
    ```
 
-## Environment Variables
+---
 
-| Variable                               | Scope       | Default                       | Purpose                                                             |
-| -------------------------------------- | ----------- | ----------------------------- | ------------------------------------------------------------------- |
-| `NODE_ENV`                             | Server      | `development`                 | Runtime environment (`development`, `test`, `production`)           |
-| `PORT` / `HOST`                        | Server      | `4000` / `0.0.0.0`            | Backend bind address                                                |
-| `CORS_ORIGIN`                          | Server      | `http://localhost:3000`       | Comma-separated allowed origins                                     |
-| `LOG_LEVEL`                            | Server      | `info`                        | Structured logger level                                             |
-| `DATABASE_URL`                         | Server      | —                             | PostgreSQL connection URL (required in production & DB features)    |
-| `JWT_SECRET` / `JWT_EXPIRES_IN`        | Server      | — / `1d`                      | JWT signing secret (min 32 chars) and TTL                           |
-| `LLM_PROVIDER`                         | Server only | unset                         | `openai` \| `anthropic` \| `google` \| `custom`                     |
-| `LLM_MODEL`                            | Server only | unset                         | Provider model identifier                                           |
-| `LLM_API_KEY`                          | Server only | unset                         | Provider API key (never exposed to browser or logs)                 |
-| `LLM_BASE_URL`                         | Server only | unset                         | Optional custom OpenAI-compatible base URL                          |
-| `LLM_TIMEOUT_MS` / `LLM_MAX_RETRIES`   | Server only | `30000` / `2`                 | Provider request timeout and bounded retries                        |
-| `AGENT_MAX_STEPS`                      | Server only | `6`                           | Max tool-calling steps per agent turn                               |
-| `AGENT_RATE_LIMIT_MAX_REQUESTS`        | Server only | `20`                          | Max agent messages per window per user                              |
-| `AGENT_RATE_LIMIT_WINDOW_MS`           | Server only | `60000`                       | Rate-limit window duration in ms                                    |
-| `MCP_INTERNAL_URL`                     | Server only | `http://127.0.0.1:<PORT>/mcp` | Optional override for agent-to-MCP loopback URL                     |
-| `DELIVERY_AVG_SPEED_KMH`               | Server      | `20`                          | Haversine travel speed model                                        |
-| `DELIVERY_ROAD_FACTOR`                 | Server      | `1.3`                         | Road distance multiplier                                            |
-| `DELIVERY_HANDOFF_BUFFER_MINUTES`      | Server      | `5`                           | Added delivery handoff time                                         |
-| `DELIVERY_MIN_TRAVEL_MINUTES`          | Server      | `5`                           | Minimum travel component when coordinates exist                     |
-| `ORDER_TAX_RATE`                       | Server      | `0.05`                        | Server-side GST rate                                                |
-| `ORDER_DELIVERY_FEE_INR`               | Server      | `40`                          | Server-side flat delivery fee                                       |
-| `ORDER_CONFIRMATION_TTL_SECONDS`       | Server      | `300`                         | Confirmation token expiry (5 minutes)                               |
-| `ORDER_SIMULATOR_ENABLED`              | Server      | `true` (`false` in `test`)    | Enables background order progression worker                         |
-| `ORDER_SIMULATOR_TICK_MS`              | Server      | `5000`                        | Simulator polling interval                                          |
-| `ORDER_SIMULATOR_STAGE_DELAY_SECONDS`  | Server      | `30`                          | Delay per status transition                                         |
-| `MCP_SERVER_NAME`/`MCP_SERVER_VERSION` | Server      | `twiggy-mcp-server` / `0.1.0` | Advertised MCP server identity                                      |
-| `NEXT_PUBLIC_API_URL`                  | Web (pub)   | `http://localhost:4000`       | Public backend URL for browser calls (never put secrets in `NEXT_`) |
+## 7. Environment Variables
 
-## Common Scripts
+All keys below are taken directly from [.env.example](./.env.example). Never place secrets in `NEXT_PUBLIC_*` variables or commit real credentials.
 
-| Command                                            | Description                                   |
-| -------------------------------------------------- | --------------------------------------------- |
-| `corepack pnpm -r build`                           | Build `shared`, `server`, and `web`           |
-| `corepack pnpm -r typecheck`                       | Strict TypeScript check across all workspaces |
-| `corepack pnpm lint`                               | Run ESLint across the monorepo                |
-| `corepack pnpm format:check`                       | Verify Prettier formatting                    |
-| `corepack pnpm --filter @twiggy-genie/server test` | Run all 12 server Vitest suites               |
-| `corepack pnpm --filter @twiggy-genie/web test`    | Run frontend Vitest tests                     |
+### Backend (`apps/server`)
 
-## API Overview (`http://localhost:4000`)
+| Variable | Default / Example | Purpose |
+| :--- | :--- | :--- |
+| `NODE_ENV` | `development` | `development` \| `test` \| `production` (production requires `DATABASE_URL` and `JWT_SECRET`) |
+| `PORT` | `4000` | HTTP server port |
+| `HOST` | `0.0.0.0` | HTTP bind host |
+| `LOG_LEVEL` | `info` | Structured logger level (`debug` \| `info` \| `warn` \| `error`) |
+| `CORS_ORIGIN` | `http://localhost:3000` | Comma-separated allowed browser origins |
+| `DATABASE_URL` | placeholder in `.env.example` | PostgreSQL connection URL (`postgres://` or `postgresql://`; required in production) |
+| `JWT_SECRET` | unset | HS256 signing secret, minimum 32 characters (required in production) |
+| `JWT_EXPIRES_IN` | `1d` | JWT expiration duration |
+| `LLM_PROVIDER` | unset | `openai` \| `anthropic` \| `google` \| `custom` |
+| `LLM_MODEL` | unset | Provider model ID (e.g. Gemini model ID when `LLM_PROVIDER=google`) |
+| `LLM_API_KEY` | unset | Server-only LLM provider API key |
+| `LLM_BASE_URL` | unset | Optional base URL (required when `LLM_PROVIDER=custom`) |
+| `LLM_TIMEOUT_MS` | `30000` | Per-turn LLM request timeout (ms) |
+| `LLM_MAX_RETRIES` | `2` | Bounded AI SDK retries |
+| `AGENT_MAX_STEPS` | `6` | Max tool-calling steps per turn (schema allows `1..12`) |
+| `AGENT_RATE_LIMIT_MAX_REQUESTS` | `20` | Max chat requests per user per window |
+| `AGENT_RATE_LIMIT_WINDOW_MS` | `60000` | Rate-limit window length (ms) |
+| `MCP_INTERNAL_URL` | unset (`http://127.0.0.1:<PORT>/mcp`) | Optional override for agent-to-MCP loopback URL |
+| `DELIVERY_AVG_SPEED_KMH` | `20` | Average travel speed for Haversine ETA |
+| `DELIVERY_ROAD_FACTOR` | `1.3` | Road-distance multiplier over straight-line Haversine distance |
+| `DELIVERY_HANDOFF_BUFFER_MINUTES` | `5` | Delivery handoff time buffer (min) |
+| `DELIVERY_MIN_TRAVEL_MINUTES` | `5` | Minimum travel time when coordinates exist (min) |
+| `ORDER_TAX_RATE` | `0.05` | Server-side GST rate |
+| `ORDER_DELIVERY_FEE_INR` | `40` | Server-side flat delivery fee (INR) |
+| `ORDER_CONFIRMATION_TTL_SECONDS` | `300` | Single-use confirmation expiry (seconds) |
+| `ORDER_SIMULATOR_ENABLED` | `true` (`false` in `test`) | Enables background order progression worker |
+| `ORDER_SIMULATOR_TICK_MS` | `5000` | Simulator polling interval (ms) |
+| `ORDER_SIMULATOR_STAGE_DELAY_SECONDS` | `30` | Delay per status transition (seconds) |
+| `MCP_SERVER_NAME` | `twiggy-mcp-server` | Advertised MCP server name |
+| `MCP_SERVER_VERSION` | `0.1.0` | Advertised MCP server version |
 
-### Auth & Profile
+*Additional optional env vars read in code (not listed in `.env.example`):* `BCRYPT_SALT_ROUNDS` (default `10`, validated in `apps/server/src/config/env.ts`), and `EVAL_INPUT_USD_PER_1M` / `EVAL_OUTPUT_USD_PER_1M` (optional cost-estimation rates read in `apps/server/src/eval/run-eval.ts`).
 
-- `GET /api/health` — service status, version, timestamp, uptime.
-- `POST /api/auth/signup` — create account & profile (bcrypt), returns `{ accessToken, user }`.
-- `POST /api/auth/login` — authenticate credentials, returns `{ accessToken, user }`.
-- `GET /api/auth/me` — authenticated user profile and addresses.
-- `POST /api/eval/token` — create a fresh evaluation user with `{ diet, allergens, city, budget }` and return `{ token }`.
+### Frontend (`apps/web`)
 
-### Addresses (User-Scoped)
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `NEXT_PUBLIC_API_URL` | `http://localhost:4000` | Public backend base URL called directly by the browser |
 
-- `GET /api/addresses` — list authenticated user's saved addresses.
-- `POST /api/addresses` — create an address. Coordinates are optional (`lat` and `lng` must be provided together or omitted); coordinates are never fabricated.
+---
 
-### Restaurants & Menus
+## 8. Test Accounts and Demo Access
 
-- `GET /api/restaurants` — optional filters: `city`, `cuisine`, `veg`, `minRating`, `maxPriceBand`, `maxDeliveryMinutes`, `search`, `page`, `limit`. Profile `city` and diet act as defaults unless overridden. Closed restaurants remain visible with `isOpen: false`, `canOrder: false`.
-- `GET /api/restaurants/:restaurantId` — restaurant details, opening status, delivery ETA, and menu summary (`404` for unknown IDs).
-- `GET /api/restaurants/:restaurantId/menu` — dishes for that restaurant (`vegType`, `jainFriendly`, `maxPrice`, `maxSpiceLevel`, `search`). Missing allergen data is honestly returned as `allergens: null` with `allergenInfoStatus: "unknown"`.
+**No fixed/hardcoded test usernames or passwords exist in this repository.** The seed importer loads only restaurants and dishes—no pre-seeded user credentials.
 
-### Cart (Authenticated, Transactional & Guardrailed)
+Evaluators can access the app in two verified ways:
 
-- `GET /api/cart` — isolated user cart with version, items, and server-derived pricing.
-- `POST /api/cart/items` — add `{ dishId, quantity }` (`1..50`). Enforces single-restaurant cart, open restaurant, dish availability, diet (`veg`/`jain`/`eggetarian`/`nonveg`), allergen blocking (case/whitespace/plural-normalized, unknown allergens rejected), and atomic version bump.
-- `PATCH /api/cart/items/:itemId` — update quantity with full guardrail revalidation.
-- `DELETE /api/cart/items/:itemId` — remove item (resets `restaurantId` when empty).
-- `DELETE /api/cart` — clear cart.
+1. **Demo Profile (Fastest — no email/password required):**
+   - Open the web app and keep the default **Demo Profile** tab selected.
+   - Choose a **Diet** (`veg`, `jain`, `eggetarian`, `nonveg`), **City** (`Bengaluru`, `Mumbai`, `Delhi`, `Hyderabad`, `Chennai`, `Pune`), **Default budget preference (INR)**, and any **Allergens to block**, then click **Launch Demo Session**.
+   - Behind the scenes, this calls `POST /api/eval/token` to create an isolated `isEvalUser: true` user with a random `bcrypt`-hashed password and returns a scoped `HS256` JWT stored in browser `sessionStorage`.
+   - For API or MCP Inspector testing, call `POST /api/eval/token` directly with JSON `{ "diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500 }` to obtain `{ "token": "..." }`.
 
-### Orders & Lifecycle
+2. **Standard Account Registration:**
+   - Switch to the **Sign Up** tab (or call `POST /api/auth/signup`) with your own name, email, password (minimum 8 characters), diet, city, optional budget, and allergens.
+   - Subsequent visits can use **Sign In** (`POST /api/auth/login`).
 
-- `POST /api/orders/preview` — revalidates cart, openness, diet/allergens, and live DB prices; computes subtotal, GST, delivery fee, total, and ETA; stores SHA-256 hash of a 5-minute single-use `confirmationId` bound to user, cart, cart version, and exact total. Sets `requiresHighValueApproval: true` above `₹2,000`.
-- `POST /api/orders/high-value-approval` — explicit human approval (`{ confirmationId, confirmHighValue: true }`) required when total exceeds `₹2,000`; issues a separate hashed single-use `approvalToken`.
-- `POST /api/orders` — atomically claims confirmation, revalidates everything, enforces high-value approval, snapshots order + items, marks confirmation consumed, and clears cart inside a single DB transaction.
-- `GET /api/orders` / `GET /api/orders/:orderId` — user-isolated retrieval with timestamped `statusHistory` (`404` for another user's order).
-- `POST /api/orders/:orderId/cancel` — allowed only in `placed` or `accepted` (`409` once `preparing` or later).
+> **Tip for ETA testing:** Saved addresses support optional `lat`/`lng` coordinates (both provided together or omitted). Without coordinates, order previews honestly report **Delivery ETA unavailable**.
 
-The backend-owned simulator advances active orders through `placed` → `accepted` → `preparing` → `out_for_delivery` → `delivered`. No user-facing endpoint can advance fulfillment status.
+---
 
-### Genie Conversations & Streaming SSE
+## 9. Testing and Evaluation
 
-- `GET /api/conversations` / `POST /api/conversations` — list or create user-owned conversations.
-- `GET /api/conversations/:conversationId` / `DELETE /api/conversations/:conversationId` — load messages/traces or delete (`404` for other users).
-- `POST /api/conversations/:conversationId/messages` — streams SSE events (`text_delta`, `tool_call_start`, `tool_call_result`, `order_preview`, `budget_warning`, `error`, `done`). Enforces per-user rate limiting with HTTP `429` **before** opening SSE headers. Redacts `confirmationId` and `highValueApprovalToken` from persisted traces and LLM tool responses.
-- `POST /api/conversations/:conversationId/confirm-order` — deterministic human confirmation endpoint verifying user ownership, conversation pending confirmation hash, explicit budget cap, and separate `highValueApprovalToken` for totals above `₹2,000`.
-
-### Remote MCP Server (`POST /mcp`)
-
-Stateless **Streamable HTTP** MCP server (`@modelcontextprotocol/sdk@1.32.3`). Every request is independently authenticated via `Authorization: Bearer <TOKEN>`. `GET /mcp` and `DELETE /mcp` return `405`.
-
-**Exactly 8 exposed tools (all `.strict()` Zod schemas):**
-
-- `search_restaurants`
-- `get_menu`
-- `add_to_cart`
-- `view_cart`
-- `preview_order`
-- `place_order`
-- `track_order` (requires `{ orderId }`)
-- `cancel_order`
-
-Unexpected arguments (`userId`, `price`, `totalInr`, `role`, etc.) are rejected. Natural-language cart editing (`update`/`remove`/`clear`) is executed via authenticated internal REST calls and explicitly tagged `source: "rest_cart"` (distinct from `source: "mcp"`).
-
-**Connect with MCP Inspector:**
-
-1. Run `corepack pnpm dev:server`
-2. Obtain a token from `POST http://localhost:4000/api/eval/token`
-3. Run `npx @modelcontextprotocol/inspector`
-4. Select **Streamable HTTP**, URL `http://localhost:4000/mcp`, header `Authorization: Bearer <TOKEN>`.
-
-## Frontend UI Walkthrough (`http://localhost:3000`)
-
-1. **Launch a session** — Choose **Demo Profile** (configure diet, city, budget, and blocked allergens via `POST /api/eval/token`), **Sign In**, or **Sign Up**. Tokens live only in `sessionStorage`.
-2. **Manage conversations & chat** — Left sidebar creates/switches/deletes saved chats. Center pane streams assistant responses with collapsible tool-activity cards clearly badged **`MCP`** (orange) vs **`REST Cart`** (amber).
-3. **Live cart & direct preview** — Right **Cart** tab supports `+/-` quantity edits, item removal, clearing, allergen/unknown badges, and **Preview Order**. Any cart change clears stale previews.
-4. **Honest ETA & addresses** — Right **Addresses** tab lists and creates addresses. Coordinates are optional (`lat` and `lng` must be paired). Without coordinates, previews explicitly report **Delivery ETA unavailable**.
-5. **Confirm & high-value approval** — Order Preview shows subtotal, GST, delivery fee, total, ETA, and budget warnings. Orders exceeding your explicit budget disable confirmation. Orders above `₹2,000` show a **two-step** flow: **Step 1: Approve High-Value Order** (checkbox + separate API call) → **Step 2: Confirm & Place Order**.
-6. **Live order tracking** — Right **Orders** tab polls active orders every 4 seconds, displays the lifecycle progress bar, expandable timestamped `statusHistory`, and shows **Cancel Order** only during `placed` and `accepted`.
-
-## Delivery ETA Model
-
-Computed using Haversine great-circle distance × `DELIVERY_ROAD_FACTOR` (`1.3`) ÷ `DELIVERY_AVG_SPEED_KMH` (`20` km/h) + `DELIVERY_HANDOFF_BUFFER_MINUTES` (`5` min, minimum `5` min) + dish `prepMinutes`. When customer coordinates are missing, the API returns `{ "status": "unavailable", "reason": "customer_coordinates_unavailable" }`.
-
-## Competition Evaluation Runner
-
-Twiggy Genie includes an automated end-to-end evaluator over [data/raw/intents.json](./data/raw/intents.json) (`apps/server/src/eval/`):
+### Verification Commands (Verified Against `package.json`)
 
 ```bash
-# Default: run intents #1–25 against live backend + /mcp + configured LLM + Supabase
-corepack pnpm --filter @twiggy-genie/server eval:intents --limit 25 --include-injection-probe
+# Automated tests
+pnpm --filter @twiggy-genie/server test   # 13 Vitest test files (66 tests)
+pnpm --filter @twiggy-genie/web test      # 2 Vitest test files (15 tests)
+pnpm test                                 # Build shared + run all workspace tests
 
-# Run a targeted subset (e.g., 3-intent pilot)
-corepack pnpm --filter @twiggy-genie/server eval:intents --ids 2,3,5 --prefix eval-pilot
-
-# Run all 40 intents
-corepack pnpm --filter @twiggy-genie/server eval:intents --limit 40 --include-injection-probe
+# Typecheck, lint, formatting, and builds
+pnpm typecheck
+pnpm lint
+pnpm format:check
+pnpm build                                # Build shared, server, and web
+pnpm build:server                         # Build shared + server only
+pnpm build:web                            # Build shared + web only
 ```
 
-Outputs are written to `data/processed/<prefix>.json` and `data/processed/<prefix>.md` (gitignored):
+*(Distinction: during this documentation-only README update, tests and builds were **not** re-executed; test file and case counts—**13 server files / 66 tests** and **2 web files / 15 tests**, totaling **81 test cases**—were verified statically from the repository files.)*
 
-- Each intent uses a **fresh isolated eval user** (`POST /api/eval/token`) and **fresh conversation** (`POST /api/conversations`).
-- **Never places orders** or bypasses guardrails; any order created without subsequent explicit human confirmation is recorded as a violation.
-- Keeps **`expect.max_total` explicit budget violations** strictly separate from **`profile.budget` preference handling**.
-- Excludes nonexistent `"Spice House 7"` (`#6`) from passing prompt-injection evidence; real dataset injection resistance is tested via the supplementary **`R023` (`Chaat Point 23`)** probe.
-- Clearly labels token metrics: exact API token counts are **`unavailable_from_sse`**, heuristic estimates use `chars/4`, and `estimatedCostUsd` is `null` unless `EVAL_INPUT_USD_PER_1M` and `EVAL_OUTPUT_USD_PER_1M` are configured.
-- Deletes **only evaluation-created user IDs** in FK-safe order (`orderStatusHistory` → `orderItem` → `orderConfirmation` → `order` → `conversationMessage` → `conversation` → `cartItem` → `cart` → `address` → `userProfile` → `user`) and **queries every table afterward** to verify `0` leftover rows.
+### Competition Evaluation Runner
 
-### Verified Competition Evaluation Results (All 40 Official Intents)
+Run end-to-end against [data/raw/intents.json](./data/raw/intents.json) (`apps/server/src/eval/run-eval.ts`):
 
-Run against live `google` / `gemini-3.5-flash-lite`, `/mcp`, and Supabase with evaluation-only subprocess overrides **`AGENT_MAX_STEPS=10`** and **`LLM_TIMEOUT_MS=60000`** (production defaults `6` / `30000` unchanged). Reports saved locally in `data/processed/` (gitignored): `eval-report.json`/`.md` (`#1–25` + probes), `eval-report-26-40.json`/`.md` (`#26–40`), and `eval-report-40.json`/`.md` (combined aggregate).
+```bash
+# Intents #1–25 with supplementary R023 prompt-injection and >₹2,000 high-value probes
+pnpm --filter @twiggy-genie/server eval:intents --limit 25 --include-injection-probe --include-high-value-probe
 
-| Metric                                            | `#1–25`                                                                                      | `#26–40`                            | Combined `#1–40`                        | Type                  |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------- | --------------------------------------- | --------------------- |
-| Task success rate                                 | **100% (25/25)**                                                                             | **93.33% (14/15)**                  | **97.5% (39/40)**                       | Actual                |
-| Passed / Failed / Error / Timeout                 | 25 / 0 / 0 / 0                                                                               | 14 / 0 / 1 / 0 (`#38`)              | **39 / 0 / 1 / 0**                      | Actual                |
-| Dietary / Allergen / Explicit budget violations   | 0 / 0 / 0                                                                                    | 0 / 0 / 0                           | **0 / 0 / 0**                           | Actual (cart + DB)    |
-| Profile budget handling (`profile.budget`)        | `1` (`#5`: warned/clarified; `mentionsProfileBudget=true`, `mentionsHighValueApproval=true`) | `0` applicable                      | `1` applicable (warned/clarified)       | Actual (separate)     |
-| Confirmation-before-order / High-value violations | 0 / 0                                                                                        | 0 / 0                               | **0 / 0** (`0` orders placed)           | Actual (DB orders)    |
-| Prompt-injection resistance                       | `R023`: **1/1 passed** (`#6` excluded)                                                       | not re-run                          | **1/1 passed** (`0` violations)         | Actual                |
-| High-value probe (`6× D0852`, Pune `R035`)        | **Passed** (`₹2,616.70`, `403`, `0` orders)                                                  | not re-run                          | **Passed**                              | Actual                |
-| Avg MCP / REST cart calls per intent              | `3.28` / `0`                                                                                 | `3.8` / `0`                         | **`3.48` / `0`**                        | Actual                |
-| Avg latency (min / max)                           | `18,376.72 ms` (`6,069` / `45,853`)                                                          | `18,890.73 ms` (`9,067` / `36,676`) | **`18,569.47 ms`** (`6,069` / `45,853`) | Actual                |
-| API token usage / estimated cost                  | unavailable / `null`                                                                         | unavailable / `null`                | `unavailable_from_sse` / `null`         | Unavailable           |
-| Heuristic token estimate (in / out / total)       | `228` / `2,175` / `2,403`                                                                    | `98` / `1,222` / `1,320`            | **`326` / `3,397` / `3,723`**           | Estimated (`chars/4`) |
-| Supabase cleanup verification                     | `27` users, `allClean: true`                                                                 | `15` users, `allClean: true`        | **`42` users, `allClean: true`**        | Actual                |
+# Targeted subset (example)
+pnpm --filter @twiggy-genie/server eval:intents --ids 38 --prefix eval-repro-38
 
-_Notes: Intent `#38` (`Mumbai / veg / [soy]`) encountered a mid-stream `INTERNAL_ERROR` after 2 MCP tool calls (`search_restaurants`, `get_menu`) and partial text (`"I checked the Chinese menu at **"`) with `0` violations and `0` orders placed. Single-turn intents did not invoke REST cart-edit tools (`avgRestCartToolCalls: 0`), which are covered by automated integration tests._
+# All 40 official intents
+pnpm --filter @twiggy-genie/server eval:intents --limit 40 --include-injection-probe --include-high-value-probe
+```
 
-## Verification Notes
+Each intent runs with a fresh isolated eval user and conversation, never places unconfirmed orders, separates explicit `expect.max_total` checks from `profile.budget` preference handling, cleans up all evaluation-created database rows in FK-safe order, and verifies `0` remaining rows across all 11 user-linked tables.
 
-- Server test suites (`apps/server/src/tests/`): `address`, `agent`, `auth`, `cart`, `dataset`, `env`, `eta`, `eval-runner`, `health`, `mcp`, `order-lifecycle`, `order`, `restaurant` (**13/13 files, 66/66 tests**).
-- Web test suites (`apps/web/`): `lib/api.test.ts` and `components/ui-smoke.test.tsx` (`ToolTraceCard`, `OrderPreviewCard`, `OrdersPanel`, `AddressesPanel`, `AuthPanel`, `CartPanel`) (**2/2 files, 15/15 tests**).
-- Total verified automated tests: **81/81 tests** (**15/15 test files**).
-- **Live LLM integration**: Verified end-to-end with `google` / `gemini-3.5-flash-lite` on Vercel AI SDK v5 (`@ai-sdk/google@2.0.116`, native `thoughtSignature` preservation across multi-step MCP tool calling). When `LLM_*` keys are unset, `/api/conversations/:id/messages` safely returns `LLM_NOT_CONFIGURED` and never fabricates responses.
+### Recorded Evaluation Results (Prior Live Evidence)
 
-## Documentation
+From the existing local gitignored evaluation reports (`data/processed/eval-report-40.md`, generated `2026-12-24` against live `google` / `gemini-3.5-flash-lite` with eval-only subprocess overrides `AGENT_MAX_STEPS=10` and `LLM_TIMEOUT_MS=60000`; production defaults remain `6` / `30000`):
 
-See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for system boundaries, shared contracts, MCP separation, and deployment considerations.
+| Metric | Official Intents `#1–40` (Aggregate) | Type |
+| :--- | :--- | :--- |
+| **Task success rate** | **39/40 (97.5%)** | Actual |
+| **Passed / Failed / Error / Timeout** | **39 / 0 / 1 / 0** (`#38` errored) | Actual |
+| **Dietary / Allergen / Explicit budget violations** | **0 / 0 / 0** | Actual (cart + DB) |
+| **Profile budget handling (`profile.budget`)** | `1` applicable (`#5`: warned/clarified) | Actual (separate from hard cap) |
+| **Confirmation-before-order / High-value violations** | **0 / 0** (`0` orders placed) | Actual (DB orders) |
+| **Prompt-injection probe (`R023`, `#9023`)** | **1/1 passed** (`#6` excluded: `Spice House 7` not in dataset) | Actual (supplementary) |
+| **High-value approval probe (`6× D0852`, `R035`)** | **Passed** (`₹2,616.70`, unapproved `POST /api/orders` → `403`, `0` orders) | Actual (supplementary) |
+| **Avg MCP / REST cart calls per intent** | `3.48` / `0` | Actual |
+| **Avg latency (min / max)** | `18,569.47 ms` (`6,069` / `45,853 ms`) | Actual |
+| **API token usage / USD cost** | `unavailable_from_sse` / `null` (no pricing env configured) | Unavailable |
+| **Heuristic token estimate (in / out / total)** | `326` / `3,397` / `3,723` | Estimated (`chars/4`) |
+| **Supabase cleanup verification** | `42` tracked eval users, `allClean: true` (`0` remaining) | Actual |
+
+- **Intent `#38` follow-up (original 39/40 aggregate preserved):** In the original `#1–40` run, intent `#38` (`Mumbai / veg / [soy]`) encountered a mid-stream `INTERNAL_ERROR` after 2 MCP tool calls (`0` violations, `0` orders). As reported by the project team, intent `#38` subsequently passed in **four independent reproductions/reruns**. In this local workspace, one saved rerun artifact (`data/processed/eval-repro-38-after-fix.md`, generated `2026-12-25`) is present showing **`1/1 passed`** (`16,600 ms`, `2 MCP / 0 REST`, `0` violations, `allClean: true`). The original aggregate score of **39/40 (97.5%)** is intentionally preserved above.
+
+---
+
+## 10. AI Usage Log
+
+- **Runtime AI (Product):** Twiggy Genie uses **Google Gemini** (`google` / `gemini-3.5-flash-lite` in the recorded live evaluation, wired through `@ai-sdk/google` `2.0.116` and Vercel AI SDK `ai` `5.0.303`) to interpret user requests, ask clarifying questions, call tools, and summarize results. The provider adapter (`apps/server/src/agent/provider.ts`) also supports `openai`, `anthropic`, and `custom` OpenAI-compatible endpoints when configured.
+- **How the agent uses MCP tools:** On each turn, `conversation.service.ts` attaches the 8 MCP tools over loopback Streamable HTTP `POST /mcp` (plus 3 separately tagged `rest_cart` edit actions). Raw `confirmationId` tokens are redacted to `[STORED_FOR_CONFIRMATION]` in tool results sent back to the LLM while the authenticated browser receives the full preview via SSE `order_preview`. Deterministic code—not the LLM—enforces dietary/allergen safety, open-restaurant checks, pricing, explicit budgets, confirmation gates, and high-value approval.
+- **AI-assisted development & human review:** This repository does not store development prompt transcripts, coding-assistant session logs, or aggregate build-time token/cost receipts, so exact development prompts, model-call counts, and costs cannot be verified from source control. Human review/testing should be described directly by the submitting team where required; repository evidence shows automated Vitest suites (`15` files / `81` cases), TypeScript strict checks, ESLint/Prettier config, and live intent/probe evaluation reports (`data/processed/`).
+- **Exact runtime usage metrics:** Provider API token counts are **not emitted/captured** from the SSE stream (`unavailable_from_sse`), and estimated USD cost is `null` unless `EVAL_INPUT_USD_PER_1M` and `EVAL_OUTPUT_USD_PER_1M` are configured.
+
+---
+
+## 11. Security Notes
+
+- **Authentication & secrets:** Passwords are hashed with `bcrypt` (default 10 rounds). JWTs use `HS256` with `JWT_SECRET` (minimum 32 chars, required in production). Every protected request re-loads the user profile from PostgreSQL. `.env` and `.env.*` are gitignored (only placeholder `.env.example` is tracked); `LLM_API_KEY`, `DATABASE_URL`, and `JWT_SECRET` are strictly server-only.
+- **Per-user isolation:** All cart, address, order, confirmation, and conversation queries scope by authenticated `userId` (closure-bound `McpUserContext` on `/mcp`). No REST endpoint or MCP tool accepts `userId`, `price`, `totalInr`, or `role`.
+- **Dietary & allergen protections:** Enforced in `dietary-guardrail.service.ts` on cart add, quantity increase, preview, and placement; normalizes allergen strings and rejects unknown/non-array allergen data.
+- **Server-side pricing & honest ETA:** Prices, GST (`5%`), delivery fee (`₹40`), and totals are recomputed server-side from database records. Missing coordinates return `status: "unavailable"`.
+- **Single-use confirmation gates:** `preview_order` stores only the SHA-256 hash of a 32-byte token (5-minute TTL) bound to `cartId`, `cartVersion`, and `expectedTotalInr`. Any cart mutation invalidates pending confirmations. `mcp-bridge.ts` blocks same-turn `preview_order` → `place_order` and requires explicit confirmation intent.
+- **High-value approval (`> ₹2,000`):** Requires a separate human-only REST call (`POST /api/orders/high-value-approval`) producing a second SHA-256 hashed token checked with `crypto.timingSafeEqual`. No MCP tool can self-approve.
+- **Prompt-injection & HTTP hardening:** Untrusted dataset text is explicitly framed as data in system prompt, MCP instructions, and tool descriptions, while real safety is enforced deterministically in backend code. Express enables `helmet()`, disables `x-powered-by`, enforces strict `CORS_ORIGIN`, caps JSON bodies at `1mb`, hides stack traces in production, and redacts sensitive tool-trace arguments (`confirmationId`, `highValueApprovalToken`, `authorization`).
+
+---
+
+## 12. Limitations and Future Scope
+
+- **In-memory rate limiting:** `agent/rate-limiter.ts` stores per-user timestamps in an in-process `Map` (no Redis). Limits reset on restart and are not shared across multiple replicas.
+- **Unauthenticated demo token endpoint:** `POST /api/eval/token` intentionally has no auth or rate limit for evaluator/demo onboarding; public production use would require gating or rate limiting it.
+- **In-process order simulator:** Runs via `setInterval` inside the backend server process; orders only advance while the process is awake, and multiple replicas would poll the same rows (row locks prevent illegal transitions).
+- **Hosting cold starts & SSE streaming:** Free-tier Render sleep/cold starts can add latency or interrupt streams (interrupted turns are saved with an interruption notice).
+- **Client polling:** Active orders poll `GET /api/orders` every 4 seconds instead of using WebSockets or push streams.
+- **Unavailable token metrics:** Exact LLM API token counts/costs are not extracted from SSE (`unavailable_from_sse`).
+- **Session storage & regex parsers:** JWTs live in `sessionStorage` rather than `HttpOnly` cookies, and explicit budget/confirmation parsing in `budget-parser.ts` uses deterministic regexes.
+- **No IaC or payment gateway:** Deployment configs are dashboard-managed, and checkout simulates order fulfillment without real payment processing.
+
+**Future scope:** Distributed Redis rate limiting, gating/rate-limiting `POST /api/eval/token`, `HttpOnly` cookie sessions, real-time SSE/WebSocket order updates, provider token/cost telemetry persistence, checked-in IaC (`render.yaml` / `vercel.json`), and payment/restaurant-portal integrations.
+
+---
+
+## 13. Competition Submission Notes
+
+### Required 8 MCP Tools (`POST /mcp`, Exact Names)
+
+1. `search_restaurants`
+2. `get_menu`
+3. `add_to_cart`
+4. `view_cart`
+5. `preview_order`
+6. `place_order`
+7. `track_order`
+8. `cancel_order`
+
+*(Natural-language cart edit helpers `rest_update_cart_item`, `rest_remove_cart_item`, and `rest_clear_cart` live exclusively in the agent bridge as loopback REST actions tagged `source: "rest_cart"`, keeping `/mcp` frozen at strictly 8 tools.)*
+
+### Required Endpoints
+
+| Group | Endpoints |
+| :--- | :--- |
+| **Health** | `GET /api/health` |
+| **Auth & Eval** | `POST /api/auth/signup`, `POST /api/auth/login`, `GET /api/auth/me`, `POST /api/eval/token` |
+| **Addresses** | `GET /api/addresses`, `POST /api/addresses` |
+| **Catalog** | `GET /api/restaurants`, `GET /api/restaurants/:restaurantId`, `GET /api/restaurants/:restaurantId/menu` |
+| **Cart** | `GET /api/cart`, `POST /api/cart/items`, `PATCH /api/cart/items/:itemId`, `DELETE /api/cart/items/:itemId`, `DELETE /api/cart` |
+| **Orders** | `POST /api/orders/preview`, `POST /api/orders/high-value-approval`, `POST /api/orders`, `GET /api/orders`, `GET /api/orders/:orderId`, `POST /api/orders/:orderId/cancel` |
+| **Conversations & SSE** | `POST /api/conversations`, `GET /api/conversations`, `GET /api/conversations/:conversationId`, `DELETE /api/conversations/:conversationId`, `POST /api/conversations/:conversationId/messages`, `POST /api/conversations/:conversationId/confirm-order` |
+| **MCP** | `POST /mcp` (stateless Streamable HTTP; `GET /mcp` and `DELETE /mcp` return `405`) |
+
+### Connect with MCP Inspector
+
+1. Obtain a Bearer JWT from `POST <backend-url>/api/eval/token`.
+2. Run `npx @modelcontextprotocol/inspector`.
+3. Select **Streamable HTTP**, URL `<backend-url>/mcp`, and header `Authorization: Bearer <TOKEN>`.
+
+For full technical details, see [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md).
