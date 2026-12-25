@@ -1,0 +1,10 @@
+node_modules
+dist
+.next
+out
+coverage
+pnpm-lock.yaml
+data/raw
+data/processed
+*.min.js
+apps/web/next-env.d.ts

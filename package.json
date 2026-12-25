@@ -1,0 +1,45 @@
+{
+  "name": "twiggy-genie",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI-powered food ordering ecosystem for India AI Open Round 2",
+  "packageManager": "pnpm@10.10.0",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @twiggy-genie/shared build && pnpm --parallel --filter @twiggy-genie/shared --filter @twiggy-genie/server --filter @twiggy-genie/web dev",
+    "dev:server": "pnpm --filter @twiggy-genie/shared build && pnpm --filter @twiggy-genie/server dev",
+    "dev:web": "pnpm --filter @twiggy-genie/shared build && pnpm --filter @twiggy-genie/web dev",
+    "build": "pnpm -r build",
+    "build:shared": "pnpm --filter @twiggy-genie/shared build",
+    "build:server": "pnpm --filter @twiggy-genie/shared build && pnpm --filter @twiggy-genie/server build",
+    "build:web": "pnpm --filter @twiggy-genie/shared build && pnpm --filter @twiggy-genie/web build",
+    "typecheck": "pnpm --filter @twiggy-genie/shared build && pnpm -r typecheck",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "pnpm --filter @twiggy-genie/shared build && pnpm -r test",
+    "clean": "pnpm -r clean"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.26.0",
+    "eslint": "^9.26.0",
+    "eslint-config-prettier": "^10.1.5",
+    "globals": "^16.0.0",
+    "prettier": "^3.5.3",
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.32.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@prisma/client",
+      "@prisma/engines",
+      "bcrypt",
+      "esbuild",
+      "prisma"
+    ]
+  }
+}

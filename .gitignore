@@ -1,0 +1,49 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+build/
+.next/
+out/
+*.tsbuildinfo
+apps/web/next-env.d.ts
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Testing & coverage
+coverage/
+
+# Database
+*.sqlite
+*.sqlite-journal
+*.db
+
+# Evaluation outputs (keep directory tracked via .gitkeep)
+data/processed/*
+!data/processed/.gitkeep
+
+# Private keys & certificates
+*.pem
+*.key
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+*.tmp
+*.bak
