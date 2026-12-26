@@ -24,7 +24,7 @@ Repository: [github.com/satyamm2244/Twiggy](https://github.com/satyamm2244/Twigg
 
 | Component | Deployed URL | Notes |
 | :--- | :--- | :--- |
-| **Frontend Web App (Vercel)** | https://twiggy-genie-pt6tsklt2-300slays.vercel.app | Next.js 15 App Router workspace (Demo Profile, Sign In, Sign Up, Genie Chat, Explore Menus, Basket/Orders/Addresses) |
+| **Frontend Web App (Vercel)** | https://twiggy-genie-ku0pgyoek-300slays.vercel.app | Next.js 15 App Router workspace (Demo Profile, Sign In, Sign Up, Genie Chat, Explore Menus, Basket/Orders/Addresses) |
 | **Backend Health Endpoint (Render)** | https://twiggy-genie-api-xem2.onrender.com/api/health | Returns `{ status, service, environment, version, timestamp, uptimeSeconds }` |
 | **Backend API Base** | `https://twiggy-genie-api-xem2.onrender.com` | REST routes under `/api/*` and stateless Streamable HTTP MCP server at `POST /mcp` |
 | **GitHub Repository** | https://github.com/satyamm2244/Twiggy | Monorepo (`@twiggy-genie/shared`, `@twiggy-genie/server`, `@twiggy-genie/web`) |
